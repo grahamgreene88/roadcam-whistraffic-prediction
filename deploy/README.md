@@ -6,8 +6,8 @@ already exists; it never creates, resizes or destroys anything.
 ## 1. Create the resources (manual)
 
 **DigitalOcean**
-- Droplet: Ubuntu 24.04 LTS, Basic, 1 GiB / 1 vCPU / 25 GiB ($6/month), Toronto region,
-  your SSH key, backups off.
+- Droplet: Ubuntu 24.04 LTS, Basic, 1 GiB / 1 vCPU / 25 GiB ($6/month), SFO2 region
+  (Toronto was blocked by DriveBC's network; see CLAUDE.md), your SSH key, backups off.
 - Billing alert (Settings → Billing).
 
 **Cloudflare R2**
@@ -24,7 +24,7 @@ already exists; it never creates, resizes or destroys anything.
 
 ```bash
 ssh root@<droplet-ip>
-git clone https://github.com/<you>/whistler-traffic.git /opt/whistler-traffic
+git clone https://github.com/grahamgreene88/roadcam-whistraffic-prediction.git /opt/whistler-traffic
 bash /opt/whistler-traffic/deploy/setup.sh      # creates /etc/whistler-traffic/.env, then stops
 nano /etc/whistler-traffic/.env                 # fill in every value
 bash /opt/whistler-traffic/deploy/setup.sh      # second run starts the logger

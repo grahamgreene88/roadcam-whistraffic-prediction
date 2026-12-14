@@ -51,7 +51,7 @@ ML project to tell skiers when traffic builds on Highway 99 (Vancouver → Whist
 
 ## Logger requirements
 
-Run in the cloud, not on a laptop. Expected volume: about 4,700 unique images a day, roughly 35 GB a season.
+Run in the cloud, not on a laptop. Expected volume: about 5,000 unique images a day, roughly 35 GB a season.
 
 1. **Webcams:** read `config/sea_to_sky_cameras.csv`; poll every 14 minutes (changed from 5 in Dec 2026 after the DriveBC camera program manager said polling more often than every 15 minutes isn't worthwhile; 14 leaves 1 minute of slack for timing jitter so 15-minute cameras aren't skipped; cameras update unsynchronised, every 5–15 minutes; see note below); skip an image whose hash matches that camera's previous image; save raw JPEG as `{camera_id}/{UTC timestamp}.jpg`; record response headers in a metadata log; log failed or stale fetches and continue.
    - **Image time:** DriveBC sends no `Last-Modified`. Its nginx `ETag` is `"<mtime hex>-<size hex>"`, the file write time, which the logger decodes as `image_mtime`. The capture time printed on the image is about 2 minutes earlier.
