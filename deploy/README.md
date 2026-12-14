@@ -18,7 +18,7 @@ already exists; it never creates, resizes or destroys anything.
 - Billing alert / budget notification.
 
 **healthchecks.io**
-- Check `webcams`: period 5 minutes, grace 30 minutes, email notification. Copy the ping URL.
+- Check `webcams`: period 14 minutes, grace 30 minutes, email notification. Copy the ping URL.
 
 ## 2. Set up the droplet
 
@@ -41,12 +41,12 @@ After the first run, root SSH login is disabled; use `grahamg` with `sudo` from 
 
 ## 3. Check it works
 
-- `journalctl -u whistler-webcams -f`: watch one cycle (about 5 minutes).
+- `journalctl -u whistler-webcams -f`: watch the first cycle (about 1 minute; then one every 14 minutes).
 - Cloudflare dashboard: objects appear under `raw/webcams/` and `logs/webcams/`.
 - healthchecks.io: the check turns green.
 - Next day: `free -h` and `df -h`.
 - Alert test: `sudo systemctl stop whistler-webcams`, wait for the healthchecks email
-  (about 35 minutes), then `sudo systemctl start whistler-webcams`.
+  (about 45 minutes), then `sudo systemctl start whistler-webcams`.
 
 ## Updating
 

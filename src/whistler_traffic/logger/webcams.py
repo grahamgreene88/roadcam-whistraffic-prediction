@@ -1,4 +1,4 @@
-"""Webcam logger: poll every DriveBC view every 5 minutes and keep each new image.
+"""Webcam logger: poll every DriveBC view every 14 minutes and keep each new image.
 
 Run locally: uv run --group logger --env-file .env python -m whistler_traffic.logger.webcams
 """
@@ -22,19 +22,24 @@ from whistler_traffic.timeutil import iso_utc, key_timestamp, utc_now
 
 log = logging.getLogger("webcams")
 
-POLL_SECONDS = 300
+# 14 min: DriveBC advised more often than 15 min isn't worthwhile; the 1 min of slack
+# keeps timing jitter from skipping images on cameras that update every 15 minutes.
+POLL_SECONDS = 840
 STALE_AFTER_SECONDS = 3600
 JPEG_MAGIC = b"\xff\xd8\xff"
 
 
 def load_cameras(path: Path) -> list[tuple[str, str]]:
     with path.open(newline="", encoding="utf-8") as f:
-        return [(r["id"].strip(), r["links_imageURL"].strip()) for r in csv.DictReader(f)]
+        return [
+            (r["id"].strip(), r["links_imageURL"].strip()) for r in csv.DictReader(f)
+        ]
 
 
 def image_mtime(headers: httpx.Headers) -> datetime | None:
     """When the server wrote the image. DriveBC (nginx) sends no Last-Modified, but its
-    ETag is "<mtime hex>-<size hex>". Note: capture time (image overlay) is ~2 min earlier."""
+    ETag is "<mtime hex>-<size hex>". Note: capture time (image overlay) is ~2 min earlier.
+    """
     value = headers.get("last-modified")
     if value:
         try:
@@ -43,7 +48,9 @@ def image_mtime(headers: httpx.Headers) -> datetime | None:
                 return lm
         except (TypeError, ValueError):
             pass
-    mtime_hex, sep, _ = headers.get("etag", "").removeprefix("W/").strip('"').partition("-")
+    mtime_hex, sep, _ = (
+        headers.get("etag", "").removeprefix("W/").strip('"').partition("-")
+    )
     if sep:
         try:
             return datetime.fromtimestamp(int(mtime_hex, 16), UTC)
@@ -94,11 +101,18 @@ def poll_once(client, cameras, hashes: dict, buffer: Buffer) -> list[dict]:
     records = []
     for cam_id, url in cameras:
         try:
-            rec, new_hash = fetch_camera(client, cam_id, url, hashes.get(cam_id), buffer)
+            rec, new_hash = fetch_camera(
+                client, cam_id, url, hashes.get(cam_id), buffer
+            )
         except Exception as exc:  # one bad camera must never stop the others
             log.exception("camera %s failed", cam_id)
-            rec = {"camera_id": cam_id, "url": url, "fetched_at": iso_utc(utc_now()),
-                   "result": "error", "error": repr(exc)}
+            rec = {
+                "camera_id": cam_id,
+                "url": url,
+                "fetched_at": iso_utc(utc_now()),
+                "result": "error",
+                "error": repr(exc),
+            }
             new_hash = None
         if new_hash:
             hashes[cam_id] = new_hash
@@ -107,7 +121,9 @@ def poll_once(client, cameras, hashes: dict, buffer: Buffer) -> list[dict]:
 
 
 def run() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s"
+    )
     settings = Settings.from_env()
     cameras = load_cameras(settings.cameras_csv)
     buffer = Buffer(settings.data_dir / "buffer")
@@ -127,8 +143,13 @@ def run() -> None:
             )
             uploaded, failed = uploader.drain(buffer)
             counts = Counter(r["result"] for r in records)
-            log.info("cycle %s | uploaded %d, upload failures %d, still buffered %d",
-                     dict(counts), uploaded, failed, len(buffer.pending()))
+            log.info(
+                "cycle %s | uploaded %d, upload failures %d, still buffered %d",
+                dict(counts),
+                uploaded,
+                failed,
+                len(buffer.pending()),
+            )
             if failed == 0 and counts["saved"] + counts["duplicate"] > 0:
                 ping(client, settings.healthcheck_webcams)
             time.sleep(max(0.0, POLL_SECONDS - (time.monotonic() - started)))
