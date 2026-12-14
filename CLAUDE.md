@@ -66,7 +66,9 @@ Chosen for low bill risk and fast setup. A move to AWS may happen after the ski 
 
 ### Compute: one DigitalOcean droplet
 
-- Basic droplet, 1 GiB RAM / 1 vCPU / 25 GiB SSD ($6/month), Ubuntu LTS. Chosen over the $4 / 512 MiB plan for memory headroom: an out-of-memory kill means missed images that can't be recollected. A Canadian region (Toronto) is preferred but not required.
+- Basic droplet, 1 GiB RAM / 1 vCPU / 25 GiB SSD ($6/month), Ubuntu LTS. Chosen over the $4 / 512 MiB plan for memory headroom: an out-of-memory kill means missed images that can't be recollected.
+- **Region: SFO2 (Dec 2026).** The first droplet, in Toronto (167.99.178.171), couldn't connect to www.drivebc.ca: TCP connections to 142.34.229.4:443 timed out, blocked by DriveBC's network for unknown reasons. A test droplet in SFO2 fetched all 49 cameras every 15 minutes for 3 hours with zero failures.
+- **DriveBC request rate:** poll every 14 minutes (DriveBC asked for roughly 15 at the shortest; 14 avoids missing an image when a camera updates just after a poll), with requests within a cycle spaced by `CAMERA_FETCH_GAP_SECONDS` (default 1 s) rather than sent in a burst.
 - Add a 1 GB swap file in the setup script as a safety margin (e.g. during `pip install`).
 - Three logger processes, each a systemd unit with `Restart=always`: webcams, ECCC (persistent AMQP subscription), snow report (systemd timer, once a day).
 - No serverless: the ECCC AMQP subscription needs a long-lived connection.
