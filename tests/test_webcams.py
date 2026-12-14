@@ -39,3 +39,11 @@ def test_image_mtime_sources():
     assert image_mtime(lm) == datetime(2026, 11, 25, 22, tzinfo=UTC)  # Last-Modified wins
     for bad in ('"zzzz-10"', '"6b076870"', "", 'W/"nope"'):
         assert image_mtime(httpx.Headers({"ETag": bad})) is None
+
+
+def test_poll_pauses_between_cameras_not_before_first(tmp_path):
+    cams = [(c, f"https://cams.test/images/{c}.jpg") for c in ("1", "2", "3")]
+    pauses = []
+    with make_client("test@example.com", transport=httpx.MockTransport(handler)) as client:
+        poll_once(client, cams, {}, Buffer(tmp_path), gap_seconds=1.5, sleep=pauses.append)
+    assert pauses == [1.5, 1.5]

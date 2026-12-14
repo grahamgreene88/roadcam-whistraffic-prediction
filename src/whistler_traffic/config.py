@@ -18,6 +18,19 @@ def _optional(name: str) -> str | None:
     return os.environ.get(name, "").strip() or None
 
 
+def _nonneg_float(name: str, default: float) -> float:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        raise RuntimeError(f"{name} must be a number of seconds, got {raw!r}") from None
+    if value < 0:
+        raise RuntimeError(f"{name} must be >= 0, got {value}")
+    return value
+
+
 @dataclass(frozen=True)
 class Settings:
     data_dir: Path
@@ -28,6 +41,7 @@ class Settings:
     r2_secret_access_key: str
     cameras_csv: Path
     healthcheck_webcams: str | None
+    camera_fetch_gap_seconds: float
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -42,4 +56,5 @@ class Settings:
                 os.environ.get("CAMERAS_CSV", REPO_ROOT / "config" / "sea_to_sky_cameras.csv")
             ),
             healthcheck_webcams=_optional("HEALTHCHECK_URL_WEBCAMS"),
+            camera_fetch_gap_seconds=_nonneg_float("CAMERA_FETCH_GAP_SECONDS", 1.0),
         )

@@ -97,9 +97,14 @@ def fetch_camera(client, cam_id, url, last_hash, buffer) -> tuple[dict, str | No
     return rec, digest
 
 
-def poll_once(client, cameras, hashes: dict, buffer: Buffer) -> list[dict]:
+def poll_once(
+    client, cameras, hashes: dict, buffer: Buffer, gap_seconds: float = 0.0, sleep=time.sleep
+) -> list[dict]:
+    """Fetch each camera once, pausing gap_seconds between requests to spread load."""
     records = []
-    for cam_id, url in cameras:
+    for i, (cam_id, url) in enumerate(cameras):
+        if i and gap_seconds:
+            sleep(gap_seconds)
         try:
             rec, new_hash = fetch_camera(
                 client, cam_id, url, hashes.get(cam_id), buffer
@@ -129,13 +134,20 @@ def run() -> None:
     buffer = Buffer(settings.data_dir / "buffer")
     state = JsonState(settings.data_dir / "state" / "webcam_hashes.json")
     uploader = Uploader.from_settings(settings)
-    log.info("starting: %d camera views, polling every %ds", len(cameras), POLL_SECONDS)
+    log.info(
+        "starting: %d camera views, polling every %ds, %.1fs between cameras",
+        len(cameras),
+        POLL_SECONDS,
+        settings.camera_fetch_gap_seconds,
+    )
 
     with make_client(settings.contact_email) as client:
         while True:
             started = time.monotonic()
             cycle_at = utc_now()
-            records = poll_once(client, cameras, state.data, buffer)
+            records = poll_once(
+                client, cameras, state.data, buffer, settings.camera_fetch_gap_seconds
+            )
             state.save()
             buffer.put(
                 f"logs/webcams/{key_timestamp(cycle_at)}.jsonl",
