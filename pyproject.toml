@@ -11,7 +11,8 @@ dependencies = [
 
 [dependency-groups]
 logger = [
-    "metpx-sr3>=3.0",
+    "metpx-sr3[amqp]==3.3.1",  # [amqp]: the AMQP client is an optional extra
+    "paramiko>=3.5",  # sr3 imports it whenever boto3 is installed (sarracenia/transfer/s3.py)
     "boto3>=1.35",  # Cloudflare R2 via plain S3 API; endpoint/credentials from env
 ]
 parse = [
