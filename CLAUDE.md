@@ -4,7 +4,7 @@ ML project to tell skiers when traffic builds on Highway 99 (Vancouver → Whist
 
 ## Working conventions
 
-- Show proposed code changes (diff or snippet) before applying them to a file.
+- Show proposed changes (diff or snippet) before applying them to any file, and write nothing until Graham explicitly says to apply that change (e.g. "apply"). "Looks good" or "continue with the diffs" is not approval. This includes commands that rewrite tracked files (`uv lock`, `uv export`): show what they will change first.
 - Store all timestamps in UTC. Convert to America/Vancouver only for display and feature engineering.
 - Raw data is immutable: save sources exactly as received; parse into separate derived files.
 - Every source has a licence or terms constraint (see below). Don't add a data source without checking its terms first.
@@ -37,12 +37,12 @@ ML project to tell skiers when traffic builds on Highway 99 (Vancouver → Whist
 | Source | Licence / terms | Notes |
 |---|---|---|
 | DriveBC webcams, 49 views at 22 sites (`sea_to_sky_cameras.csv`) | Open Government Licence – BC; the DataBC "BC HighwayCams" record says it covers the images | Images deleted after 24 h. Image URL in `links_imageURL` (`https://www.drivebc.ca/images/<id>.jpg`). Attribution: "Contains information licensed under the Open Government Licence – British Columbia." Contact: cameraprogram@gov.bc.ca |
-| Environment Canada citypage forecasts: Whistler `s0000078`, Squamish `s0000323`, Vancouver `s0000141` | ECCC Data Server End-use Licence (commercial use allowed, attribution "Data Source: Environment and Climate Change Canada") | Datamart keeps files only a few days. Usage policy: use the AMQP notification service (`sr3`), not polling of directory listings. Directory layout changed in 2025; check current docs. |
+| Environment Canada citypage forecasts: Whistler `s0000078`, Squamish `s0000323`, Vancouver `s0000141` | ECCC Data Server End-use Licence (commercial use allowed, attribution "Data Source: Environment and Climate Change Canada") | Files: `https://dd.weather.gc.ca/{YYYYMMDD}/WXO-DD/citypage_weather/BC/{HH}/` (`today/` = current UTC day), one uniquely named file per issue, e.g. `20261219T010028.983Z_MSC_CitypageWeather_s0000078_en.xml`; skip `_fr.xml`. Kept 30 days (checked Dec 2026). Usage policy: AMQP (`sr3`), not polling listings; subtopics need the `*.WXO-DD.` prefix. ECCC notice (Jan 2026): citypage_weather will be retired (no date) and its alerts may be incomplete. Research feature only, not a production dependency; take warnings from CAP-XML. Docs moved to `eccc-msc.github.io/open-data/en/…`. |
 | Whistler Blackcomb snow report | Vail Resorts website terms: personal, non-commercial use only, no redistribution. robots.txt allows the page (`Allow: /`). | Once a day only. Private use; ask Whistler Blackcomb for permission before publishing figures or using them in an app. |
 
 ### Available later (already archived)
 
-- **Open-Meteo Previous Runs API:** day-ahead model forecasts (`*_previous_day1`), model GEM HRDPS West. Docs suggest only the last ~3 months are kept. Verify the earliest available date; if it is a rolling window, add a once-a-day fetch to the logger (well before late February). Free for non-commercial use; check licence before any app.
+- **Open-Meteo forecasts:** Previous Runs has GEM HRDPS Continental archived from Feb 2024; HRDPS West only from Dec 2025, with gaps. Plan: Single Runs API, HRDPS Continental, the 18 UTC run of the prediction day (available well before 8 p.m. Pacific); add a once-a-day fetch of that run's full forecast to R2, because Single Runs retention is undocumented. The Historical Forecast API is only for "what already fell" features, never as a forecast. Free for non-commercial use; check licence before any app.
 - **Historical DriveBC Events (2006–2025):** one CSV per year on the BC Data Catalogue, OGL-BC, updated annually. Use for planned closures and for explaining outliers.
 - **Historical weather observations:** Environment Canada stations near Whistler, or Open-Meteo Historical Weather API (ERA5 reanalysis; note it disagreed strongly with GEM on a mountain storm, so pick one source per feature and keep it).
 - **Calendar features:** BC and Washington holidays, long weekends, school breaks (BC spring break, WA mid-winter break), US Thanksgiving, Lunar New Year, Whistler events, Epic Pass blackout dates.
@@ -73,12 +73,13 @@ Chosen for low bill risk and fast setup. A move to AWS may happen after the ski 
 ### Compute: one DigitalOcean droplet
 
 - Basic droplet, 1 GiB RAM / 1 vCPU / 25 GiB SSD ($6/month), Ubuntu LTS. Chosen over the $4 / 512 MiB plan for memory headroom: an out-of-memory kill means missed images that can't be recollected.
-- **Region: SFO2 (Dec 2026).** The first droplet, in Toronto (167.99.178.171, destroyed 14 Dec 2026), couldn't connect to www.drivebc.ca: TCP connections to 142.34.229.4:443 timed out, blocked by DriveBC's network for unknown reasons. A new droplet has been set up in SFO2 with IP address 167.71.157.41.
+- **Region: SFO2 (Dec 2026).** The first droplet, in Toronto (167.99.178.171, destroyed 14 Dec 2026), couldn't connect to www.drivebc.ca: TCP connections to 142.34.229.4:443 timed out, blocked by DriveBC's network for unknown reasons. The webcam logger runs on the SFO2 droplet (167.71.157.41).
 - **Server layout (set by `deploy/setup.sh`):** admin login `grahamg` (SSH key + sudo; root login is disabled), service user `whistler`, code at `/opt/whistler-traffic` (git clone), secrets at `/etc/whistler-traffic/.env` (root-only, mode 600), runtime data at `/var/lib/whistler-traffic` (`buffer/`, `state/`), unit `whistler-webcams`. Logs: `sudo journalctl -u whistler-webcams`.
 - **DriveBC request rate:** poll every 14 minutes (DriveBC asked for roughly 15 at the shortest; 14 avoids missing an image when a camera updates just after a poll), with requests within a cycle spaced by `CAMERA_FETCH_GAP_SECONDS` (default 1 s) rather than sent in a burst.
 - Add a 1 GB swap file in the setup script as a safety margin (e.g. during `pip install`).
 - Three logger processes, each a systemd unit with `Restart=always`: webcams, ECCC (persistent AMQP subscription), snow report (systemd timer, once a day).
 - No serverless: the ECCC AMQP subscription needs a long-lived connection.
+- **sr3 gotchas (checked Dec 2026, sr3 3.3.1):** needs `metpx-sr3[amqp]` plus `paramiko`; `expire` must precede `subtopic`; accept patterns are matched against `<url>:<sundew_extension>`, so don't anchor on `\.xml$`; notifications lag the file by ~6 min.
 - **No Docker for now (decided Nov 2026):** plain systemd units plus a Python virtual environment, to get logging running as fast as possible. Containerizing (Docker Compose, one service per logger) is deferred until after the season, e.g. before an AWS move. Don't introduce Docker without asking.
 - Write each file to a local buffer directory first, then upload to storage and delete locally only after a confirmed upload. Retry failed uploads, so a storage or network outage doesn't lose images.
 - No droplet backups: the droplet holds no irreplaceable state (data is in R2, setup is a script).
@@ -119,9 +120,9 @@ Chosen for low bill risk and fast setup. A move to AWS may happen after the ski 
 
 - **Webcam logger:** live on the SFO2 droplet since 14 Dec 2026 (~21:08 UTC). Before that, a stopgap on Graham's Mac uploaded to the same bucket; it was stopped at cutover.
 - **Next, in priority order:**
-  1. ECCC citypage logger via `sr3` (urgent: files are lost after a few days).
-  2. Check the Open-Meteo Previous Runs window; if rolling, add a daily fetch well before late February.
-  3. Snow report logger.
+  1. ECCC citypage logger via `sr3` (in progress; the Datamart keeps 30 days).
+  2. Whistler Blackcomb snow report logger (not built yet; next after ECCC).
+  3. Open-Meteo daily Single Runs fetch (HRDPS Continental, 18 UTC run) to R2.
   4. Measure per-camera update intervals from `logs/webcams/` and revisit the 14-minute poll.
   5. `rclone` second copy of the R2 bucket.
   6. Contact email: switch `CONTACT_EMAIL` from the plus-address to a dedicated forwarding account.
