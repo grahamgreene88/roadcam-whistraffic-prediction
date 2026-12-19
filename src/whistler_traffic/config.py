@@ -41,6 +41,7 @@ class Settings:
     r2_secret_access_key: str
     cameras_csv: Path
     healthcheck_webcams: str | None
+    healthcheck_eccc: str | None
     camera_fetch_gap_seconds: float
 
     @classmethod
@@ -56,5 +57,6 @@ class Settings:
                 os.environ.get("CAMERAS_CSV", REPO_ROOT / "config" / "sea_to_sky_cameras.csv")
             ),
             healthcheck_webcams=_optional("HEALTHCHECK_URL_WEBCAMS"),
+            healthcheck_eccc=_optional("HEALTHCHECK_URL_ECCC"),
             camera_fetch_gap_seconds=_nonneg_float("CAMERA_FETCH_GAP_SECONDS", 1.0),
         )

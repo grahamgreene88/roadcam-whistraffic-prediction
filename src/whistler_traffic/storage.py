@@ -73,6 +73,18 @@ class Uploader:
         )
         return cls(s3, settings.r2_bucket)
 
+    def exists(self, key: str) -> bool:
+        """HEAD one key (a Class B read, not a bucket listing). Raises on errors other than 404."""
+        from botocore.exceptions import ClientError
+
+        try:
+            self.s3.head_object(Bucket=self.bucket, Key=key)
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") in ("404", "NoSuchKey", "NotFound"):
+                return False
+            raise
+        return True
+
     def drain(self, buffer: Buffer, max_files: int = 500) -> tuple[int, int]:
         """Upload pending files; delete each only after the ETag confirms the bytes."""
         uploaded = failed = 0
