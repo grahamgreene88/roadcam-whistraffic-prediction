@@ -9,6 +9,10 @@ ML project to tell skiers when traffic builds on Highway 99 (Vancouver → Whist
 - Raw data is immutable: save sources exactly as received; parse into separate derived files.
 - Every source has a licence or terms constraint (see below). Don't add a data source without checking its terms first.
 - Never create, resize, power off or destroy cloud resources (droplets, buckets, tokens) yourself, and never write scripts or scheduled jobs that do so automatically. Graham makes those changes manually. Write instructions or scripts for him to review and run.
+- Graham makes all git commits and pushes; suggest a commit message instead of committing.
+- Never open or read any `.env` file (local or server), and never ask for secrets to be pasted into chat.
+- **Time zone gotcha:** tzdata 2026e puts BC on permanent UTC−7 from November 2026 (no more PST/PDT switch). Always convert with `zoneinfo` ("America/Vancouver"); never hard-code an offset. `tests/test_timeutil.py` and `deploy/setup.sh` check the installed rules.
+- **Environment:** uv with Python 3.12; dependency groups `logger`, `parse`, `ml`, `dev` in `pyproject.toml`, exact pins in `uv.lock`. The droplet installs only `--no-default-groups --group logger`. Locally, `.env` sits at the repo root (git-ignored) with `HEALTHCHECK_URL_WEBCAMS` blank so local runs never ping the production check.
 
 ## Problem definition (decided)
 
@@ -24,6 +28,7 @@ ML project to tell skiers when traffic builds on Highway 99 (Vancouver → Whist
 - Planned approach: a pretrained vehicle detector (e.g. YOLO) counts vehicles inside a hand-drawn region of interest per camera view covering the northbound lane(s). Density (vehicle spacing) is the proxy for congestion.
 - Hand-label a few hundred images (free-flowing / heavy / queued) to validate the detector, especially at night and in snow.
 - **Open questions:** exact definition of "congested"; detector performance on low-resolution rural images in darkness (December sunrise is around 8:00, ski traffic often starts earlier) and in snow; which views are usable; camera gap between Horseshoe Bay and Lions Bay (about 10 km).
+- **Night images (checked Dec 2026):** lit sites such as Lions Bay are usable at night; unlit Culliton (camera 689) is too dark to count vehicles.
 
 ## Data sources
 
@@ -55,6 +60,7 @@ Run in the cloud, not on a laptop. Expected volume: about 5,000 unique images a 
 
 1. **Webcams:** read `config/sea_to_sky_cameras.csv`; poll every 14 minutes (changed from 5 in Dec 2026 after the DriveBC camera program manager said polling more often than every 15 minutes isn't worthwhile; 14 leaves 1 minute of slack for timing jitter so 15-minute cameras aren't skipped; cameras update unsynchronised, every 5–15 minutes; see note below); skip an image whose hash matches that camera's previous image; save raw JPEG as `{camera_id}/{UTC timestamp}.jpg`; record response headers in a metadata log; log failed or stale fetches and continue.
    - **Image time:** DriveBC sends no `Last-Modified`. Its nginx `ETag` is `"<mtime hex>-<size hex>"`, the file write time, which the logger decodes as `image_mtime`. The capture time printed on the image is about 2 minutes earlier.
+   - **Duplicates are expected in `raw/webcams/`:** the same image can be stored under two keys (the Dec 2026 Mac stopgap, a rebuilt droplet's empty dedup state, a future migration). Never delete them from `raw/`; the derived image index must always dedupe on `(camera_id, sha256)`, keeping the earliest fetch.
    - **Update interval (observed 26 Nov 2026):** Vancouver cameras 17, 18, 19 published a new image every 5 minutes; rural camera 689's image was about 14 minutes old. Measure per-camera intervals from the metadata log after the first day. With a 14-minute poll, volume is about 5,000 images a day; views that update every 5 minutes keep only about one image in three. Revisit the interval once per-camera update intervals are measured.
 2. **ECCC forecasts:** subscribe via AMQP to new citypage files for the three site codes (English XML); save every issued file unchanged.
 3. **Snow report:** once a day, early morning; save raw HTML; parse overnight, 24 h and 48 h snowfall, base depth, lifts and terrain open into CSV. If the page loads its data from a separate endpoint, report the path before using it, and check it against robots.txt.
@@ -67,7 +73,8 @@ Chosen for low bill risk and fast setup. A move to AWS may happen after the ski 
 ### Compute: one DigitalOcean droplet
 
 - Basic droplet, 1 GiB RAM / 1 vCPU / 25 GiB SSD ($6/month), Ubuntu LTS. Chosen over the $4 / 512 MiB plan for memory headroom: an out-of-memory kill means missed images that can't be recollected.
-- **Region: SFO2 (Dec 2026).** The first droplet, in Toronto (167.99.178.171), couldn't connect to www.drivebc.ca: TCP connections to 142.34.229.4:443 timed out, blocked by DriveBC's network for unknown reasons. A test droplet in SFO2 fetched all 49 cameras every 15 minutes for 3 hours with zero failures.
+- **Region: SFO2 (Dec 2026).** The first droplet, in Toronto (167.99.178.171, destroyed 14 Dec 2026), couldn't connect to www.drivebc.ca: TCP connections to 142.34.229.4:443 timed out, blocked by DriveBC's network for unknown reasons. A new droplet has been set up in SFO2 with IP address 167.71.157.41.
+- **Server layout (set by `deploy/setup.sh`):** admin login `grahamg` (SSH key + sudo; root login is disabled), service user `whistler`, code at `/opt/whistler-traffic` (git clone), secrets at `/etc/whistler-traffic/.env` (root-only, mode 600), runtime data at `/var/lib/whistler-traffic` (`buffer/`, `state/`), unit `whistler-webcams`. Logs: `sudo journalctl -u whistler-webcams`.
 - **DriveBC request rate:** poll every 14 minutes (DriveBC asked for roughly 15 at the shortest; 14 avoids missing an image when a camera updates just after a poll), with requests within a cycle spaced by `CAMERA_FETCH_GAP_SECONDS` (default 1 s) rather than sent in a burst.
 - Add a 1 GB swap file in the setup script as a safety margin (e.g. during `pip install`).
 - Three logger processes, each a systemd unit with `Restart=always`: webcams, ECCC (persistent AMQP subscription), snow report (systemd timer, once a day).
@@ -106,3 +113,15 @@ Chosen for low bill risk and fast setup. A move to AWS may happen after the ski 
 - Object key layout is provider-independent (above).
 - **Keep it container-ready:** all runtime state (upload buffer, per-camera dedup hashes, `sr3` state) lives under one data directory set by an environment variable (e.g. `DATA_DIR`), and dependencies are pinned in `requirements.txt`. This keeps a later move to Docker small.
 - **Migrating:** not during peak season. Run old and new loggers in parallel for at least a day, confirm both are writing, then shut down the old one. Copy existing data with `rclone sync` (R2 has no egress fees). Keeping storage on R2 with compute on AWS is also an acceptable end state.
+  - Exception (Graham's choice, Dec 2026): the Mac stopgap → SFO2 move used stop-then-start with a gap of a few minutes and no parallel run. Ask Graham which approach to use for any future move.
+
+## Status (updated 18 Dec 2026)
+
+- **Webcam logger:** live on the SFO2 droplet since 14 Dec 2026 (~21:08 UTC). Before that, a stopgap on Graham's Mac uploaded to the same bucket; it was stopped at cutover.
+- **Next, in priority order:**
+  1. ECCC citypage logger via `sr3` (urgent: files are lost after a few days).
+  2. Check the Open-Meteo Previous Runs window; if rolling, add a daily fetch well before late February.
+  3. Snow report logger.
+  4. Measure per-camera update intervals from `logs/webcams/` and revisit the 14-minute poll.
+  5. `rclone` second copy of the R2 bucket.
+  6. Contact email: switch `CONTACT_EMAIL` from the plus-address to a dedicated forwarding account.
