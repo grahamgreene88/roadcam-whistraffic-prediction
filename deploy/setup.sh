@@ -94,4 +94,7 @@ systemctl daemon-reload
 systemctl enable whistler-webcams.service
 systemctl restart whistler-webcams.service
 systemctl --no-pager status whistler-webcams.service | head -n 5
-echo "Follow the logs: journalctl -u whistler-webcams -f"
+systemctl enable whistler-eccc.service
+systemctl restart whistler-eccc.service
+systemctl --no-pager status whistler-eccc.service | head -n 5
+echo "Follow the logs: journalctl -u whistler-webcams -f   (or -u whistler-eccc)"

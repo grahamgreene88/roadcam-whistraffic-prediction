@@ -1,0 +1,31 @@
+[Unit]
+Description=ECCC citypage forecast logger (sr3 AMQP subscriber)
+Wants=network-online.target
+After=network-online.target
+# Never give up restarting
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=whistler
+Group=whistler
+EnvironmentFile=/etc/whistler-traffic/.env
+WorkingDirectory=/opt/whistler-traffic
+# Sets XDG_* so all sr3 state lives in $DATA_DIR/eccc, then execs `sr3 foreground subscribe/eccc`
+ExecStart=/opt/whistler-traffic/.venv/bin/python -m whistler_traffic.logger.eccc
+Restart=always
+RestartSec=30
+# sr3 stops gracefully (it can take several seconds); its child process is in the same cgroup
+TimeoutStopSec=60
+Environment=PYTHONUNBUFFERED=1
+# Same state directory as the webcam logger; DATA_DIR in .env must be /var/lib/whistler-traffic
+StateDirectory=whistler-traffic
+StateDirectoryMode=0750
+# Hardening: read-only system, writable only in the state directory
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
